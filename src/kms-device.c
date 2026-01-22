@@ -26,6 +26,7 @@
 #endif
 
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -633,10 +634,6 @@ void kms_device_dump(struct kms_device *device)
 	}
 }
 
-/*
- * The flags parameter is not used right now. In the future it should
- * allow to choose blocking or non blocking.
- */
 int kms_device_flush(struct kms_device *dev, uint32_t flags)
 {
 	uint32_t commit_flags = DRM_MODE_ATOMIC_NONBLOCK;
@@ -645,6 +642,11 @@ int kms_device_flush(struct kms_device *dev, uint32_t flags)
 
 	if (!dev)
 		return -EINVAL;
+
+	if (flags & LIBPLANES_FLUSH_BLOCKING)
+		commit_flags &= ~DRM_MODE_ATOMIC_NONBLOCK;
+	if (flags & LIBPLANES_FLUSH_SYNC)
+		commit_flags |= DRM_MODE_PAGE_FLIP_EVENT;
 
 	// Lock needed to prevent changes of a request while sending it, or the other way around.
 	mutex_ret = pthread_mutex_lock(&dev->req_lock);
@@ -689,8 +691,13 @@ int kms_device_flush(struct kms_device *dev, uint32_t flags)
 	}
 
 	ret = drmModeAtomicCommit(dev->fd, dev->atomic_request, commit_flags, NULL);
-	if (ret)
+	if (ret) {
 		LOG("error: drmModeAtomicCommit failed: %d\n", ret);
+		goto modeset_prop_error;
+	}
+
+	if (commit_flags & DRM_MODE_PAGE_FLIP_EVENT)
+		dev->wait = true;
 
 modeset_prop_error:
 
@@ -711,4 +718,39 @@ out:
 	}
 
 	return ret;
+}
+
+bool kms_device_is_busy(struct kms_device *dev)
+{
+	struct pollfd pfd;
+	drmEventContext drm_event_ctx = {
+		.version = DRM_EVENT_CONTEXT_VERSION
+	};
+	int ret;
+	bool busy;
+
+	if (!dev)
+		return false;
+
+	// In case this function is called without any commit done or if we are not waiting for the page flip event.
+	if (!dev->wait)
+		return false;
+
+	pfd.fd = dev->fd;
+	pfd.events = POLLIN;
+	ret = poll(&pfd, 1, 0);
+
+	if (ret > 0) {
+		drmHandleEvent(dev->fd, &drm_event_ctx);
+		dev->wait = false;
+		busy = false;
+	} else if (ret == 0) {
+		LOG("warning: kms device busy\n");
+		busy = true;
+	} else {
+		LOG("error: poll failed: %s\n", strerror(errno));
+		busy = true;
+	}
+
+	return busy;
 }

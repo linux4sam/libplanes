@@ -38,6 +38,12 @@
 extern "C" {
 #endif
 
+enum {
+	LIBPLANES_FLUSH_DEFAULT_SETTINGS = 0,
+	LIBPLANES_FLUSH_BLOCKING = (1 << 1),
+	LIBPLANES_FLUSH_SYNC = (1 << 2),
+};
+
 struct kms_device {
 	int fd;
 
@@ -53,6 +59,7 @@ struct kms_device {
 	drmModeAtomicReqPtr atomic_request;
 	pthread_mutex_t req_lock;
 	bool modeset_needed;
+	bool wait;
 };
 
 /**
@@ -82,6 +89,15 @@ void kms_device_dump(struct kms_device *device);
  * @param device The KMS device.
  */
 int kms_device_flush(struct kms_device *device, uint32_t flags);
+
+/**
+ * Check if the KMS device is busy, i.e. if it has not yet received
+ * the page flip event.
+ *
+ * @param device The KMS device.
+ * @return true if the device is busy, false otherwise.
+ */
+bool kms_device_is_busy(struct kms_device *device);
 
 struct kms_framebuffer {
 	struct kms_device *device;
