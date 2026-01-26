@@ -10,7 +10,7 @@ add_library(planes
     plane.c
 )
 
-set_target_properties(planes PROPERTIES VERSION 3.0.0 SOVERSION 3)
+set_target_properties(planes PROPERTIES VERSION 4.0.0 SOVERSION 4)
 
 target_sources(planes
     PUBLIC
